@@ -494,18 +494,28 @@ function equipAtivos() { // equipamentos considerados na análise de giro
     (P.chopeiras[cod] || []).map(a => ['Chopeira', a]), (P.vasilhames[cod] || []).map(a => ['Vasilhame', a]));
 }
 const precisaPlanoGiro = () => equipAtivos().some(([, a]) => diagGiro(a).plano);
-function sugestaoPlanoGiro() {
-  const dia = new Date().getDate(), m0 = nomeMes(0), m1 = nomeMes(1), m2 = nomeMes(2), out = [];
-  equipAtivos().forEach(([tp, a]) => {
-    const d = diagGiro(a), nm = `${tp} ${a[0]}`, proj = ritmoMes(a[6]);
-    const parcial = `${m0} até o dia ${dia}: ${n2(a[6])}${proj ? ` (no ritmo atual fecharia ~${n2(proj)}; ${m1} fechou ${n2(a[10])})` : ''}`;
-    if (d.tipo === 'recolher') out.push(`${nm}: giro zero em ${m2} e ${m1} e nada em ${m0} até agora. Confirmar com o PDV se há interesse em retomar a compra; se não houver, recolher/remanejar para um PDV com potencial.`);
-    if (d.tipo === 'critico') out.push(`${nm}: abaixo da meta em ${m2} (${n2(a[11])}) e ${m1} (${n2(a[10])}). ${parcial}. Plano para bater a meta em ${m0}: pedido de ___ cx, positivar ___, revisar preço e abastecimento; se não reagir até o fechamento, avaliar remanejamento.`);
-    if (d.tipo === 'queda') out.push(`${nm}: ${m2} OK (${n2(a[11])}) e caiu em ${m1} (${n2(a[10])}). ${parcial}. Plano para voltar à meta em ${m0}: entender o motivo (concorrência, preço, ruptura) e combinar pedido de ___ cx.`);
-    if (d.tipo === 'recuperou') out.push(`${nm}: recuperou em ${m1} (${n2(a[10])}) depois de ${m2} abaixo. ${parcial}. Manter a frequência de pedido para não voltar a cair.`);
-    if (d.tipo === 'acompanhar') out.push(`${nm}: PDV vem batendo a meta mês a mês (${m2} e ${m1} OK); ${m0} ainda está em andamento (dia ${dia}) – acompanhar o giro até o fechamento.`);
-  });
-  return [...new Set(out)].join('\n');
+// Caixas que faltam para bater a meta de giro no mês: meta (a[12]) − vendido até agora (a[13]).
+// Vasilhame: meta em caixas. Geladeira: meta em HL, convertida pelo HL por caixa que o PDV costuma comprar.
+function caixasFaltam(tp, a) {
+  const meta = Number(a[12]), vend = Number(a[13]) || 0;
+  if (!(meta > 0) || tp === 'Chopeira') return null;
+  const falta = meta - vend; if (falta <= 0) return 0;
+  if (tp === 'Vasilhame') return Math.ceil(falta);
+  const hlCx = Number((S.pacote.hlCx || {})[S.draft.cod]) || 0.06;   // sem histórico: ~ caixa de 12 latas/long necks
+  return Math.ceil(falta / hlCx);
+}
+function sugestaoPlanoGiro() { // curta e direta: 1 linha por situação, equipamentos iguais agrupados
+  const m0 = nomeMes(0), m1 = nomeMes(1), m2 = nomeMes(2), grupos = {}, ordem = [];
+  const ped = cx => cx === 0 ? `já bateu a meta de ${m0} – manter` : `pedido de ${cx == null ? '___' : cx} cx em ${m0} para bater a meta`;
+  const acao = { recolher: () => `giro zero em ${m2}/${m1} – confirmar interesse ou recolher`, critico: cx => `abaixo da meta em ${m2}/${m1} – ${ped(cx)}`,
+    queda: cx => `caiu em ${m1} – ${ped(cx)}`, recuperou: () => `recuperou em ${m1} – manter pedidos`, acompanhar: () => 'batendo a meta – acompanhar' };
+  equipAtivos().forEach(([tp, a]) => { const d = diagGiro(a); if (!acao[d.tipo]) return;
+    // geladeiras: o giro é do PDV (todas juntas) · vasilhames: por tipo de caixa
+    const k = d.tipo === 'acompanhar' || d.tipo === 'recuperou' || tp === 'Geladeira' ? tp + '|' + d.tipo : tp + '|' + d.tipo + '|' + a[1];
+    if (!grupos[k]) { grupos[k] = { tp, nome: String(tp === 'Vasilhame' ? a[1] || a[0] : a[0]).slice(0, 28).trim(), tipo: d.tipo, n: 0, cx: caixasFaltam(tp, a) }; ordem.push(k); } grupos[k].n++; });
+  const peso = { recolher: 0, critico: 1, queda: 2, recuperou: 3, acompanhar: 4 };
+  return ordem.map(k => grupos[k]).sort((a, b) => peso[a.tipo] - peso[b.tipo]).map(g =>
+    (g.n > 1 || g.tipo === 'acompanhar' || g.tipo === 'recuperou' ? `${g.tp}${g.n > 1 ? 's' : ''} (${g.n})${g.tp === 'Vasilhame' && g.tipo !== 'acompanhar' && g.tipo !== 'recuperou' ? ' ' + g.nome : ''}` : `${g.tp} ${g.nome}`) + ': ' + acao[g.tipo](g.cx) + '.').join('\n');
 }
 function calcAtivos() {
   const a = R().ativos;
@@ -685,7 +695,7 @@ function pSkus() {
 /* ---- PASSO 6: OBJETIVO ---- */
 function sugestaoOport() {
   const f = calcFds(), v = vitoriosos(), out = [];
-  if (f.faltam.length) out.push('Positivar FDS: ' + f.faltam.join(', '));
+  if (f.faltam.length) out.push('Positivar FDS: ' + f.faltam.slice(0, 4).join(', ') + (f.faltam.length > 4 ? ' +' + (f.faltam.length - 4) : ''));
   if (calcVisib() < 100) out.push('Completar visibilidade do canal (' + calcVisib() + '/100)');
   const aus = SEGMENTOS_VITORIOSOS.filter(k => !v[k].length); if (aus.length) out.push('Incluir vitoriosos: ' + aus.join(', '));
   if (R().precificadas === 'N') out.push('Precificar todas as nossas cervejas');
