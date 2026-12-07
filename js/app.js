@@ -433,6 +433,8 @@ function novaVisita(cod, canalNovo) {
 const temAtivos = cod => !!(S.pacote.geladeiras[cod] || S.pacote.vasilhames[cod] || S.pacote.chopeiras[cod]);
 let _tmr; function salvarRascunho() { clearTimeout(_tmr); _tmr = setTimeout(() => { if (S.draft) { S.draft.passo = S.passo; DB.set('rascunho', S.draft); } }, 300); }
 const R = () => S.draft.respostas;
+// chave do item FDS nas respostas sem ponto ("Hnk0.0" -> "Hnk0·0"): o ponto quebrava o caminho do campo e o "visto no PDV" não marcava
+const fkFds = g => String(g).replace(/\./g, '·');
 function setPath(obj, path, val) { const ks = path.split('.'); let o = obj; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks[ks.length - 1]] = val; }
 function getPath(obj, path) { return path.split('.').reduce((o, k) => o == null ? undefined : o[k], obj); }
 
@@ -589,7 +591,7 @@ function pFds() {
     <ul class="lista fds">${l.map(x => `<li class="${x[1] ? 'okk' : 'falta'}">${imgFds(x[0], prods[x[0]])}
       <div><b>${esc(NOMES_FDS[x[0]] || x[0])}</b> <small>(${esc(x[0])})</small>
       ${(prods[x[0]] || []).map(p => `<small class="vend">${imgProd([p[0]], p[1], 'mini')} ✔ ${esc(p[1])} <i>(${esc(p[0])})</i></small>`).join('')}
-      ${!x[1] ? `<label class="chk"><input type="checkbox" data-k="fdsVisto.${x[0]}" ${R().fdsVisto[x[0]] ? 'checked' : ''}> visto no PDV</label>` : ''}</div>
+      ${!x[1] ? `<label class="chk"><input type="checkbox" data-k="fdsVisto.${fkFds(x[0])}" ${R().fdsVisto[fkFds(x[0])] ? 'checked' : ''}> visto no PDV</label>` : ''}</div>
       <span class="pts">${n1(x[3])}/${n1(x[2])}<small class="ant ${antL.includes(x[0]) ? 'sobe' : 'erro'}">${nomeMes(1)} ${antL.includes(x[0]) ? '✔' : '✘'}</small></span></li>`).join('')}</ul>
     <p class="dica">${nomeMes(1)}: itens da matriz atual que o PDV comprou no mês anterior (aba de vendas).</p>`;
 }
@@ -866,7 +868,7 @@ function espelhoVisita() {
     nota: notaPdv(resumoVisita()),
     fdsAnt: (x => ({ mes: nomeMes(1), pts: x.antPts, meta: x.meta, ok: x.antOk, total: x.total }))(fdsAntAtual(cod)),
     // FDS: [item, positivado(1/0), meta, pontos, produtos comprados no mês, visto no PDV(1/0)]
-    fds: (P.fds[cod] || []).map(x => [NOMES_FDS[x[0]] || x[0], x[1], x[2], x[3], (prods[x[0]] || []).map(p => p[1]).join('; '), r.fdsVisto[x[0]] ? 1 : 0, ((P.fdsAnt || {})[cod] || []).includes(x[0]) ? 1 : 0]),
+    fds: (P.fds[cod] || []).map(x => [NOMES_FDS[x[0]] || x[0], x[1], x[2], x[3], (prods[x[0]] || []).map(p => p[1]).join('; '), r.fdsVisto[fkFds(x[0])] ? 1 : 0, ((P.fdsAnt || {})[cod] || []).includes(x[0]) ? 1 : 0]),
     visib: { tabela: CANAL_PARA_VISIB[d.canal] || 'DEMAIS CANAIS', itens: itensVisib().map((x, i) => [x[0], x[1], r.visib[i] ? 1 : 0]) },
     ativos: temGeladeira()
       ? { gel: 1, geladeiras: (P.geladeiras[cod] || []).map(g => [g[0], g[2], g[3], g[6], g[7], g[11], g[9], g[10], g[8], diagGiro(g).rot]), perguntas: POSIC_GELADEIRA.map(([k, t, p]) => [t, sn(r.ativos[k]), r.ativos[k] === 'S' ? p : 0, p]),
